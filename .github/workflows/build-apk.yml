@@ -20,7 +20,28 @@ jobs:
           channel: 'stable'
 
       - run: flutter pub get
-      - run: flutter build apk --release
+      - name: Build release APK
+        shell: bash
+        run: |
+          log_file="$(mktemp)"
+          trap 'rm -f "$log_file"' EXIT
+          for attempt in 1 2 3; do
+            set +e
+            flutter build apk --release 2>&1 | tee "$log_file"
+            statuses=("${PIPESTATUS[@]}")
+            set -e
+            if (( statuses[1] != 0 )); then
+              exit "${statuses[1]}"
+            fi
+            if (( statuses[0] == 0 )); then
+              exit 0
+            fi
+            if (( attempt == 3 )) || ! grep -q 'Received status code 429 from server' "$log_file"; then
+              exit "${statuses[0]}"
+            fi
+            echo "Maven rate limit encountered; retrying in $((attempt * 60)) seconds."
+            sleep "$((attempt * 60))"
+          done
 
       - uses: actions/upload-artifact@v4
         with:
